@@ -31,14 +31,10 @@ void Network::Disable() {
     }
 
     isEnabled = false;
-    isConnected = false;
-#ifdef ENABLE_NETWORKING
-    if (networkSocket) {
-        SDLNet_TCP_Close(networkSocket);
-        networkSocket = nullptr;
-    }
+
     receiveThread.join();
-#endif
+
+    isConnected = false;
 }
 
 void Network::OnConnected() {
@@ -127,7 +123,7 @@ void Network::ReceiveFromServer() {
             SDLNet_FreeSocketSet(socketSet);
         }
 
-        if (isConnected && networkSocket) {
+        if (networkSocket) {
             SDLNet_TCP_Close(networkSocket);
             networkSocket = nullptr;
             isConnected = false;

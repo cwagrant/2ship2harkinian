@@ -2,9 +2,14 @@
 #include <libultraship/libultraship.h>
 #include <nlohmann/json.hpp>
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include "2s2h/GameInteractor/GameInteractionEffect.h"
 
 extern "C" {
 #include "variables.h"
+}
+
+template <class DstType, class SrcType> bool IsType(const SrcType* src) {
+    return dynamic_cast<const DstType*>(src) != nullptr;
 }
 
 std::unordered_map<std::string, std::unordered_map<int32_t, HOOK_ID>> filteredHookIds;
@@ -47,6 +52,34 @@ void OnActorInitHandler(void* refActor) {
     payload["hook"]["type"] = "OnActorInit";
     payload["hook"]["actorId"] = actor->id;
     payload["hook"]["params"] = actor->params;
+
+    Sail::Instance->QueueOutgoingPacket(payload);
+}
+
+static void OnActorKillHandler(void* refActor) {
+    if (!Sail::Instance->isConnected)
+        return;
+
+    Actor* actor = (Actor*)refActor;
+    nlohmann::json payload;
+    payload["id"] = std::rand();
+    payload["type"] = "hook";
+    payload["hook"]["type"] = "OnActorKill";
+    payload["hook"]["actorId"] = actor->id;
+    payload["hook"]["params"] = actor->params;
+
+    Sail::Instance->QueueOutgoingPacket(payload);
+}
+
+static void OnSaveLoadHandler(int16_t fileNum) {
+    if (!Sail::Instance->isConnected)
+        return;
+
+    nlohmann::json payload;
+    payload["id"] = std::rand();
+    payload["type"] = "hook";
+    payload["hook"]["type"] = "OnSaveLoad";
+    payload["hook"]["fileNum"] = fileNum;
 
     Sail::Instance->QueueOutgoingPacket(payload);
 }
@@ -254,6 +287,10 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
                 gSaveContext.nextCutsceneIndex = 0;
                 gPlayState->transitionTrigger = TRANS_TRIGGER_START;
                 gPlayState->transitionType = TRANS_TYPE_INSTANT;
+
+                responsePayload["status"] = "success";
+                QueueOutgoingPacket(responsePayload);
+                return;
             }
 
             if (effectType != "apply" && effectType != "remove") {
@@ -262,8 +299,34 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
                 return;
             }
 
-            responsePayload["status"] = "success";
-            QueueOutgoingPacket(responsePayload);
+            if (gPlayState == NULL) {
+                responsePayload["status"] = "try_again";
+                QueueOutgoingPacket(responsePayload);
+                return;
+            }
+
+            GameInteractionEffectBase* giEffect = EffectFromJson(payload["effect"]);
+            if (giEffect) {
+                GameInteractionEffectQueryResult result;
+                if (effectType == "remove") {
+                    if (IsType<RemovableGameInteractionEffect>(giEffect)) {
+                        result = dynamic_cast<RemovableGameInteractionEffect*>(giEffect)->Remove();
+                    } else {
+                        result = GameInteractionEffectQueryResult::NotPossible;
+                    }
+                } else {
+                    result = giEffect->Apply();
+                }
+
+                if (result == GameInteractionEffectQueryResult::Possible) {
+                    responsePayload["status"] = "success";
+                } else if (result == GameInteractionEffectQueryResult::TemporarilyNotPossible) {
+                    responsePayload["status"] = "try_again";
+                }
+                delete giEffect;
+                QueueOutgoingPacket(responsePayload);
+                return;
+            }
         } else if (payloadType == "subscribe") {
             if (!payload.contains("eventName")) {
                 SPDLOG_ERROR("[Sail] Received subscribe payload without eventName");
@@ -276,10 +339,12 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
             HANDLE_ID_SUBSCRIBE(OnSceneInit);
             HANDLE_ID_SUBSCRIBE(OnItemGive);
             HANDLE_ID_SUBSCRIBE(OnActorInit);
+            HANDLE_ID_SUBSCRIBE(OnActorKill);
             HANDLE_SUBSCRIBE(OnFlagSet);
             HANDLE_SUBSCRIBE(OnFlagUnset);
             HANDLE_SUBSCRIBE(OnSceneFlagSet);
             HANDLE_SUBSCRIBE(OnSceneFlagUnset);
+            HANDLE_SUBSCRIBE(OnSaveLoad);
 
             responsePayload["status"] = "success";
             QueueOutgoingPacket(responsePayload);
@@ -296,10 +361,12 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
             HANDLE_ID_UNSUBSCRIBE(OnSceneInit);
             HANDLE_ID_UNSUBSCRIBE(OnItemGive);
             HANDLE_ID_UNSUBSCRIBE(OnActorInit);
+            HANDLE_ID_UNSUBSCRIBE(OnActorKill);
             HANDLE_UNSUBSCRIBE(OnFlagSet);
             HANDLE_UNSUBSCRIBE(OnFlagUnset);
             HANDLE_UNSUBSCRIBE(OnSceneFlagSet);
             HANDLE_UNSUBSCRIBE(OnSceneFlagUnset);
+            HANDLE_UNSUBSCRIBE(OnSaveLoad);
 
             QueueOutgoingPacket(responsePayload);
             return;
@@ -317,6 +384,57 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
     } catch (...) { SPDLOG_ERROR("[Sail] Unknown exception handling remote JSON"); }
 }
 
+GameInteractionEffectBase* Sail::EffectFromJson(nlohmann::json payload) {
+    if (!payload.contains("name")) {
+        return nullptr;
+    }
+
+    std::string name = payload["name"].get<std::string>();
+
+    if (name == "FillMagic") {
+        return new GameInteractionEffect::FillMagic();
+    } else if (name == "EmptyMagic") {
+        return new GameInteractionEffect::EmptyMagic();
+    } else if (name == "ModifyRupees") {
+        auto effect = new GameInteractionEffect::ModifyRupees();
+        if (payload.contains("parameters")) {
+            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        }
+        return effect;
+    } else if (name == "ModifyHealth") {
+        auto effect = new GameInteractionEffect::ModifyHealth();
+        if (payload.contains("parameters")) {
+            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        }
+        return effect;
+    } else if (name == "SetPlayerHealth") {
+        auto effect = new GameInteractionEffect::SetPlayerHealth();
+        if (payload.contains("parameters")) {
+            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        }
+        return effect;
+    } else if (name == "ModifyHeartContainers") {
+        auto effect = new GameInteractionEffect::ModifyHeartContainers();
+        if (payload.contains("parameters")) {
+            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        }
+        return effect;
+    } else if (name == "FreezePlayer") {
+        return new GameInteractionEffect::FreezePlayer();
+    } else if (name == "PlayerInvincibility") {
+        return new GameInteractionEffect::PlayerInvincibility();
+    } else if (name == "KnockbackPlayer") {
+        auto effect = new GameInteractionEffect::KnockbackPlayer();
+        if (payload.contains("parameters")) {
+            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        }
+        return effect;
+    } else {
+        SPDLOG_INFO("[Sail] Unknown effect name: {}", name);
+        return nullptr;
+    }
+}
+
 void Sail::OnConnected() {
     RegisterHooks();
 }
@@ -324,6 +442,16 @@ void Sail::OnConnected() {
 void Sail::OnDisconnected() {
     RegisterHooks();
 }
+
+#define HANDLE_ID_UNREGISTER(hookType)                                                                \
+    if (eventName == #hookType) {                                                                     \
+        GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::hookType>(hookId);           \
+    }
+
+#define HANDLE_UNREGISTER(hookType)                                                                   \
+    if (eventName == #hookType) {                                                                     \
+        GameInteractor::Instance->UnregisterGameHook<GameInteractor::hookType>(hookId);                \
+    }
 
 void Sail::RegisterHooks() {
     COND_HOOK(OnGameStateMainStart, isConnected, []() {
@@ -338,14 +466,23 @@ void Sail::RegisterHooks() {
     });
 
     if (!isConnected) {
+        // Each hook type owns its own unregister queue, so cleanup has to dispatch to the exact
+        // hook type it was registered under rather than a single stand-in type.
         for (auto& [eventName, hookId] : hookIds) {
-            GameInteractor::Instance->UnregisterGameHook<GameInteractor::OnSceneInit>(hookId);
+            HANDLE_UNREGISTER(OnFlagSet);
+            HANDLE_UNREGISTER(OnFlagUnset);
+            HANDLE_UNREGISTER(OnSceneFlagSet);
+            HANDLE_UNREGISTER(OnSceneFlagUnset);
+            HANDLE_UNREGISTER(OnSaveLoad);
         }
         hookIds.clear();
 
         for (auto& [eventName, filteredHookId] : filteredHookIds) {
             for (auto& [eventIdFilter, hookId] : filteredHookId) {
-                GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::OnSceneInit>(hookId);
+                HANDLE_ID_UNREGISTER(OnSceneInit);
+                HANDLE_ID_UNREGISTER(OnItemGive);
+                HANDLE_ID_UNREGISTER(OnActorInit);
+                HANDLE_ID_UNREGISTER(OnActorKill);
             }
         }
         filteredHookIds.clear();
