@@ -73,3 +73,9 @@ _packages/
 
 build/
 .cache
+
+compile_commands.json
+_deps/
+CMakeFiles/
+CPackConfig.cmake
+CPackSourceConfig.cmake

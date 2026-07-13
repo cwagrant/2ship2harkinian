@@ -1,4 +1,6 @@
 #include "Network.h"
+#include <chrono>
+#include <thread>
 #include <spdlog/spdlog.h>
 #include <libultraship/libultraship.h>
 
@@ -37,24 +39,31 @@ void Network::Disable() {
     isConnected = false;
 }
 
+void Network::OnIncomingJson(nlohmann::json payload) {
+}
+
 void Network::OnConnected() {
 }
 
 void Network::OnDisconnected() {
 }
 
-void Network::SwapIncomingPacketQueue(std::queue<nlohmann::json>& emptyQueue) {
-    if (incomingPacketQueueMutex.try_lock()) {
-        std::swap(incomingPacketQueue, emptyQueue);
-        incomingPacketQueueMutex.unlock();
+void Network::ProcessIncomingPackets() {
+    std::queue<nlohmann::json> packetsToProcess;
+    {
+        std::lock_guard<std::mutex> lock(incomingPacketQueueMutex);
+        packetsToProcess.swap(incomingPacketQueue);
+    }
+
+    while (!packetsToProcess.empty()) {
+        OnIncomingJson(packetsToProcess.front());
+        packetsToProcess.pop();
     }
 }
 
-void Network::QueueOutgoingPacket(nlohmann::json packet) {
-    if (outgoingPacketQueueMutex.try_lock()) {
-        outgoingPacketQueue.push(packet);
-        outgoingPacketQueueMutex.unlock();
-    }
+void Network::SendJsonToRemote(nlohmann::json packet) {
+    std::lock_guard<std::mutex> lock(outgoingPacketQueueMutex);
+    outgoingPacketQueue.push(packet);
 }
 
 // MARK: - Private
@@ -74,6 +83,10 @@ void Network::ReceiveFromServer() {
                 OnConnected();
                 break;
             }
+
+            // Avoid hammering the port with connection attempts in a tight loop while the
+            // server is unreachable (e.g. mid-restart).
+            std::this_thread::sleep_for(std::chrono::milliseconds(500));
         }
 
         SDLNet_SocketSet socketSet = SDLNet_AllocSocketSet(1);
@@ -109,14 +122,16 @@ void Network::ReceiveFromServer() {
                     std::string packet = receivedData.substr(0, delimiterPos);
                     // Remove the packet (including the delimiter) from the received data
                     receivedData.erase(0, delimiterPos + 1);
-                    HandleCompletePacket(packet);
+                    HandleRemoteJson(packet);
                     // Find the next delimiter
                     delimiterPos = receivedData.find('\0');
                 }
             }
 
             // Always send outgoing packets, not just when receiving data
-            ProcessOutgoingPackets();
+            if (!ProcessOutgoingPackets()) {
+                break;
+            }
         }
 
         if (socketSet) {
@@ -135,7 +150,7 @@ void Network::ReceiveFromServer() {
 #endif
 }
 
-void Network::HandleCompletePacket(std::string payload) {
+void Network::HandleRemoteJson(std::string payload) {
     SPDLOG_TRACE("[Network] Received json:\n{}", payload);
     try {
         nlohmann::json jsonPayload = nlohmann::json::parse(payload);
@@ -147,9 +162,9 @@ void Network::HandleCompletePacket(std::string payload) {
     }
 }
 
-void Network::ProcessOutgoingPackets() {
+bool Network::ProcessOutgoingPackets() {
     if (!isConnected || !networkSocket) {
-        return;
+        return true;
     }
 
     // Copy all queued packets while holding the lock, then send them after releasing
@@ -169,7 +184,15 @@ void Network::ProcessOutgoingPackets() {
         }
 
 #ifdef ENABLE_NETWORKING
-        SDLNet_TCP_Send(networkSocket, rawPayload.c_str(), rawPayload.length() + 1);
+        int sent = SDLNet_TCP_Send(networkSocket, rawPayload.c_str(), rawPayload.length() + 1);
+        if (sent < (int)(rawPayload.length() + 1)) {
+            // The connection is broken (peer closed/reset it); stop sending so the caller can
+            // tear down the socket and reconnect instead of silently dropping packets forever.
+            SPDLOG_ERROR("[Network] SDLNet_TCP_Send: {}", SDLNet_GetError());
+            return false;
+        }
 #endif
     }
+
+    return true;
 }

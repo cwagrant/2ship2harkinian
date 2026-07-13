@@ -8,14 +8,13 @@
 class Sail : public Network {
   private:
     void RegisterHooks();
-    void UnregisterAllHooks();
-    void OnIncomingJson(nlohmann::json payload);
     GameInteractionEffectBase* EffectFromJson(nlohmann::json payload);
 
   public:
     static Sail* Instance;
 
     void Enable();
+    void OnIncomingJson(nlohmann::json payload);
     void OnConnected();
     void OnDisconnected();
 };

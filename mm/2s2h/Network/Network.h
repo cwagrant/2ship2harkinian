@@ -2,6 +2,8 @@
 #define NETWORK_H
 #ifdef __cplusplus
 
+#include <mutex>
+#include <queue>
 #include <thread>
 #ifdef ENABLE_NETWORKING
 #include <SDL2/SDL_net.h>
@@ -18,8 +20,8 @@ class Network {
     std::string receivedData;
 
     void ReceiveFromServer();
-    void HandleCompletePacket(std::string payload);
-    void ProcessOutgoingPackets();
+    void HandleRemoteJson(std::string payload);
+    bool ProcessOutgoingPackets();
 
     std::mutex incomingPacketQueueMutex;
     std::queue<nlohmann::json> incomingPacketQueue;
@@ -33,12 +35,12 @@ class Network {
     void Enable(const char* host, uint16_t port);
     void Disable();
 
+    virtual void OnIncomingJson(nlohmann::json payload);
     virtual void OnConnected();
     virtual void OnDisconnected();
 
-    // To be called from the Game thread
-    void SwapIncomingPacketQueue(std::queue<nlohmann::json>& emptyQueue);
-    void QueueOutgoingPacket(nlohmann::json packet);
+    void ProcessIncomingPackets();
+    void SendJsonToRemote(nlohmann::json packet);
 };
 
 #endif // __cplusplus

@@ -11,6 +11,9 @@ have functions to both enable and disable said effect.
 #include "GameInteractionEffect.h"
 #include "GameInteractor.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "2s2h/ShipInit.hpp"
+#include "2s2h/Rando/Rando.h"
+#include "2s2h/CustomMessage/CustomMessage.h"
 
 extern "C" {
 #include "variables.h"
@@ -97,6 +100,36 @@ GameInteractionEffectQueryResult ModifyRupees::CanBeApplied() {
 
 void ModifyRupees::_Apply() {
     Rupees_ChangeBy(parameters[0]);
+}
+
+// MARK: - RemoveItem
+GameInteractionEffectQueryResult RemoveItem::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if (Rando::StaticData::GetItemIdFromVanillaItemId(parameters[0]) == RI_UNKNOWN) {
+        return GameInteractionEffectQueryResult::NotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void RemoveItem::_Apply() {
+    Rando::RemoveItem(Rando::StaticData::GetItemIdFromVanillaItemId(parameters[0]));
+}
+
+// MARK: - GiveItem
+GameInteractionEffectQueryResult GiveItem::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if (Rando::StaticData::GetItemIdFromVanillaItemId(parameters[0]) == RI_UNKNOWN) {
+        return GameInteractionEffectQueryResult::NotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void GiveItem::_Apply() {
+    Rando::GiveItem(Rando::StaticData::GetItemIdFromVanillaItemId(parameters[0]));
 }
 
 // MARK: - ModifyHealth
@@ -234,5 +267,81 @@ void KnockbackPlayer::_Apply() {
                 GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::OnActorUpdate>(sKnockbackBounceHookId);
             }
         });
+}
+
+// MARK: - MoonCrash
+GameInteractionEffectQueryResult MoonCrash::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if (gPlayState->transitionTrigger != TRANS_TRIGGER_OFF) {
+        // Already mid-transition (e.g. entering a door, or the moon crash was just triggered);
+        // Interface_StartMoonCrash would stomp on it.
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void MoonCrash::_Apply() {
+    Interface_StartMoonCrash(gPlayState);
+}
+
+// MARK: - TeleportPlayer
+GameInteractionEffectQueryResult TeleportPlayer::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if (gPlayState->transitionTrigger != TRANS_TRIGGER_OFF) {
+        // Already mid-transition; stomping nextEntrance/transitionTrigger here would conflict
+        // with whatever transition is already in progress.
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void TeleportPlayer::_Apply() {
+    gPlayState->nextEntrance = parameters[0];
+    gSaveContext.nextCutsceneIndex = 0;
+    gPlayState->transitionTrigger = TRANS_TRIGGER_START;
+    gPlayState->transitionType = TRANS_TYPE_INSTANT;
+}
+
+// MARK: - ShowTextbox
+GameInteractionEffectQueryResult ShowTextbox::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if (gPlayState->msgCtx.msgMode != MSGMODE_NONE) {
+        // Don't stomp on a textbox that's already open (vanilla dialogue, another ShowTextbox, etc).
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if (message.empty()) {
+        return GameInteractionEffectQueryResult::NotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void ShowTextbox::_Apply() {
+    CustomMessage::StartTextbox(message);
+}
+
+// MARK: - SpeedModifier
+GameInteractionEffectQueryResult SpeedModifier::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if (mode < 0 || mode > 3) {
+        return GameInteractionEffectQueryResult::NotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void SpeedModifier::_Apply() {
+    CVarSetInteger("gCheats.SpeedModifier.Mode", mode);
+    CVarSetInteger("gCheats.SpeedModifier.Toggle", toggle);
+    CVarSetFloat("gCheats.SpeedModifier.Value", CLAMP(value, 0.0f, 6.0f));
+
+    // CVars alone don't re-evaluate the COND_HOOK/COND_VB_SHOULD in RegisterLinkSpeedModifier;
+    // that only happens when the CVar UI widgets change, so trigger it manually here too.
+    ShipInit::Init("gCheats.SpeedModifier.Mode");
 }
 } // namespace GameInteractionEffect
