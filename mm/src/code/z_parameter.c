@@ -6890,7 +6890,7 @@ void Interface_DrawClock(PlayState* play) {
             sClockAlphaTimer1 = 0;
         }
 
-        if (!IS_PAUSED(&play->pauseCtx)) {
+        if (!IS_PAUSED(&play->pauseCtx) || !GameInteractor_Should(VB_PAUSE_HIDES_CLOCK, true)) {
             Gfx_SetupDL39_Overlay(play->state.gfxCtx);
 
             /**
@@ -9387,6 +9387,12 @@ void Interface_Draw(PlayState* play) {
             } else {
                 Interface_DrawClock(play);
             }
+        } else if (((interfaceCtx->minigameState == MINIGAME_STATE_NONE) ||
+                    (interfaceCtx->minigameState >= MINIGAME_STATE_NO_COUNTDOWN_SETUP)) &&
+                   !GameInteractor_Should(VB_PAUSE_HIDES_CLOCK, true)) {
+            // Keep the clock visible while paused, but never the minigame countdown (that has no
+            // meaning to show once gameplay itself is paused).
+            Interface_DrawClock(play);
         }
 
         // Draw the letters of minigame perfect

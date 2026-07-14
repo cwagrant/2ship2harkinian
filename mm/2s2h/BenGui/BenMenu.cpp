@@ -994,6 +994,14 @@ void BenMenu::AddEnhancements() {
     AddWidget(path, "Climb Anywhere", WIDGET_CVAR_CHECKBOX)
         .CVar("gCheats.ClimbAnywhere")
         .Options(CheckboxOptions().Tooltip("Allows climbing on most walls regardless of vines."));
+    AddWidget(path, "Time Continues While Paused", WIDGET_CVAR_CHECKBOX)
+        .CVar("gCheats.TimeContinuesWhilePaused")
+        .Options(CheckboxOptions().Tooltip("The in-game clock keeps advancing while the pause menu is open."));
+    AddWidget(path, "Time Continues During Dialogue", WIDGET_CVAR_CHECKBOX)
+        .CVar("gCheats.TimeContinuesDuringDialogue")
+        .Options(CheckboxOptions().Tooltip(
+            "The in-game clock catches up for however long a textbox with an NPC was open, applied a couple "
+            "seconds after it closes rather than ticking live (capped at 2 in-game hours per catch-up)."));
     AddWidget(path, "Stop Time in Dungeons", WIDGET_CVAR_COMBOBOX)
         .CVar("gCheats.TempleTimeStop")
         .Options(

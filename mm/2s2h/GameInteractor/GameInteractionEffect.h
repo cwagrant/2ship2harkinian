@@ -23,7 +23,7 @@ class RemovableGameInteractionEffect : public GameInteractionEffectBase {
     GameInteractionEffectQueryResult Remove();
 
   protected:
-    virtual void _Remove(){};
+    virtual void _Remove() {};
 };
 
 class ParameterizedGameInteractionEffect {
@@ -47,17 +47,11 @@ class ModifyRupees : public GameInteractionEffectBase, public ParameterizedGameI
     void _Apply() override;
 };
 
-// Takes away an item/quest flag the player currently has. parameters[0] is the vanilla ItemId
-// (e.g. ITEM_SONG_TIME), not a RandoItemId; it's converted internally via
-// Rando::StaticData::GetItemIdFromVanillaItemId.
 class RemoveItem : public GameInteractionEffectBase, public ParameterizedGameInteractionEffect {
     GameInteractionEffectQueryResult CanBeApplied() override;
     void _Apply() override;
 };
 
-// Grants an item/quest flag to the player. parameters[0] is the vanilla ItemId
-// (e.g. ITEM_SONG_TIME), not a RandoItemId; it's converted internally via
-// Rando::StaticData::GetItemIdFromVanillaItemId.
 class GiveItem : public GameInteractionEffectBase, public ParameterizedGameInteractionEffect {
     GameInteractionEffectQueryResult CanBeApplied() override;
     void _Apply() override;
@@ -99,16 +93,11 @@ class MoonCrash : public GameInteractionEffectBase {
     void _Apply() override;
 };
 
-// Warps the player to an entrance table index. parameters[0] is the raw entranceId (the same
-// value used for gPlayState->nextEntrance elsewhere, e.g. cutscene warps), not a packed
-// scene/room/spawn triple like DeveloperTools/WarpPoint uses.
 class TeleportPlayer : public GameInteractionEffectBase, public ParameterizedGameInteractionEffect {
     GameInteractionEffectQueryResult CanBeApplied() override;
     void _Apply() override;
 };
 
-// Opens an NPC-style dialogue textbox with arbitrary text, bypassing the vanilla message table
-// via the CustomMessage system.
 class ShowTextbox : public GameInteractionEffectBase {
   public:
     std::string message;
@@ -119,11 +108,15 @@ class ShowTextbox : public GameInteractionEffectBase {
 
 class SpeedModifier : public GameInteractionEffectBase {
   public:
-    // Mirrors gCheats.SpeedModifier.{Mode,Toggle,Value}: Mode 0=Off, 1=On, 2=Hold Button, 3=Toggle Button
     int32_t mode = 0;
     int32_t toggle = 0;
     float value = 1.0f;
 
+    GameInteractionEffectQueryResult CanBeApplied() override;
+    void _Apply() override;
+};
+
+class TimeSpeedModifier : public GameInteractionEffectBase, public ParameterizedGameInteractionEffect {
     GameInteractionEffectQueryResult CanBeApplied() override;
     void _Apply() override;
 };

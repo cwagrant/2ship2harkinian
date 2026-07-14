@@ -20,7 +20,6 @@ extern "C" {
 #include "functions.h"
 }
 
-// A heart container is worth 0x10 health, MM allows between 3 and 20 heart containers
 #define HEART_CONTAINER_HEALTH 0x10
 #define MIN_HEALTH_CAPACITY (3 * HEART_CONTAINER_HEALTH)
 #define MAX_HEALTH_CAPACITY (20 * HEART_CONTAINER_HEALTH)
@@ -149,9 +148,9 @@ GameInteractionEffectQueryResult ModifyHealth::CanBeApplied() {
 }
 
 void ModifyHealth::_Apply() {
-    gSaveContext.save.saveInfo.playerData.health = CLAMP(
-        gSaveContext.save.saveInfo.playerData.health + (HEART_CONTAINER_HEALTH * parameters[0]), 0,
-        gSaveContext.save.saveInfo.playerData.healthCapacity);
+    gSaveContext.save.saveInfo.playerData.health =
+        CLAMP(gSaveContext.save.saveInfo.playerData.health + (HEART_CONTAINER_HEALTH * parameters[0]), 0,
+              gSaveContext.save.saveInfo.playerData.healthCapacity);
 }
 
 // MARK: - SetPlayerHealth
@@ -174,10 +173,12 @@ void SetPlayerHealth::_Apply() {
 GameInteractionEffectQueryResult ModifyHeartContainers::CanBeApplied() {
     if (gPlayState == NULL) {
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
-    } else if ((parameters[0] > 0 && (gSaveContext.save.saveInfo.playerData.healthCapacity +
-                                       (parameters[0] * HEART_CONTAINER_HEALTH) > MAX_HEALTH_CAPACITY)) ||
-               (parameters[0] < 0 && (gSaveContext.save.saveInfo.playerData.healthCapacity +
-                                       (parameters[0] * HEART_CONTAINER_HEALTH) < MIN_HEALTH_CAPACITY))) {
+    } else if ((parameters[0] > 0 &&
+                (gSaveContext.save.saveInfo.playerData.healthCapacity + (parameters[0] * HEART_CONTAINER_HEALTH) >
+                 MAX_HEALTH_CAPACITY)) ||
+               (parameters[0] < 0 &&
+                (gSaveContext.save.saveInfo.playerData.healthCapacity + (parameters[0] * HEART_CONTAINER_HEALTH) <
+                 MIN_HEALTH_CAPACITY))) {
         return GameInteractionEffectQueryResult::NotPossible;
     }
 
@@ -221,12 +222,12 @@ GameInteractionEffectQueryResult PlayerInvincibility::CanBeApplied() {
 
 void PlayerInvincibility::_Apply() {
     if (sPlayerInvincibilityHookId == 0) {
-        sPlayerInvincibilityHookId = GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameStateUpdate>([]() {
-            if (gPlayState != NULL) {
-                // Reasserted every frame so the timer never counts down to 0 and lets damage through
-                GET_PLAYER(gPlayState)->invincibilityTimer = 1;
-            }
-        });
+        sPlayerInvincibilityHookId =
+            GameInteractor::Instance->RegisterGameHook<GameInteractor::OnGameStateUpdate>([]() {
+                if (gPlayState != NULL) {
+                    GET_PLAYER(gPlayState)->invincibilityTimer = 1;
+                }
+            });
     }
 }
 
@@ -250,13 +251,10 @@ void KnockbackPlayer::_Apply() {
     Player* player = GET_PLAYER(gPlayState);
     f32 strength = parameters[0];
     func_800B8D98(gPlayState, &player->actor, strength * 5, player->actor.world.rot.y + 0x8000, strength * 5);
-
-    // Same-frame TRAP_KNOCKBACK behavior (Traps.cpp): stop the player sliding into a wall
-    // indefinitely by redirecting them along the wall once they land, until they hit the ground.
     static HOOK_ID sKnockbackBounceHookId = 0;
     GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::OnActorUpdate>(sKnockbackBounceHookId);
-    sKnockbackBounceHookId = GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnActorUpdate>(
-        ACTOR_PLAYER, [](Actor* actor) {
+    sKnockbackBounceHookId =
+        GameInteractor::Instance->RegisterGameHookForID<GameInteractor::OnActorUpdate>(ACTOR_PLAYER, [](Actor* actor) {
             Player* player = (Player*)actor;
             if (player->actor.bgCheckFlags & 0x08 && abs(player->speedXZ) > 15.0f) {
                 player->yaw = ((player->actor.wallYaw - player->yaw) + player->actor.wallYaw) - 0x8000;
@@ -264,7 +262,8 @@ void KnockbackPlayer::_Apply() {
             }
 
             if (player->actor.bgCheckFlags & BGCHECKFLAG_GROUND) {
-                GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::OnActorUpdate>(sKnockbackBounceHookId);
+                GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::OnActorUpdate>(
+                    sKnockbackBounceHookId);
             }
         });
 }
@@ -274,8 +273,6 @@ GameInteractionEffectQueryResult MoonCrash::CanBeApplied() {
     if (gPlayState == NULL) {
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
     } else if (gPlayState->transitionTrigger != TRANS_TRIGGER_OFF) {
-        // Already mid-transition (e.g. entering a door, or the moon crash was just triggered);
-        // Interface_StartMoonCrash would stomp on it.
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
     }
 
@@ -291,8 +288,6 @@ GameInteractionEffectQueryResult TeleportPlayer::CanBeApplied() {
     if (gPlayState == NULL) {
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
     } else if (gPlayState->transitionTrigger != TRANS_TRIGGER_OFF) {
-        // Already mid-transition; stomping nextEntrance/transitionTrigger here would conflict
-        // with whatever transition is already in progress.
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
     }
 
@@ -311,7 +306,6 @@ GameInteractionEffectQueryResult ShowTextbox::CanBeApplied() {
     if (gPlayState == NULL) {
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
     } else if (gPlayState->msgCtx.msgMode != MSGMODE_NONE) {
-        // Don't stomp on a textbox that's already open (vanilla dialogue, another ShowTextbox, etc).
         return GameInteractionEffectQueryResult::TemporarilyNotPossible;
     } else if (message.empty()) {
         return GameInteractionEffectQueryResult::NotPossible;
@@ -340,8 +334,19 @@ void SpeedModifier::_Apply() {
     CVarSetInteger("gCheats.SpeedModifier.Toggle", toggle);
     CVarSetFloat("gCheats.SpeedModifier.Value", CLAMP(value, 0.0f, 6.0f));
 
-    // CVars alone don't re-evaluate the COND_HOOK/COND_VB_SHOULD in RegisterLinkSpeedModifier;
-    // that only happens when the CVar UI widgets change, so trigger it manually here too.
     ShipInit::Init("gCheats.SpeedModifier.Mode");
+}
+
+// MARK: - TimeSpeedModifier
+GameInteractionEffectQueryResult TimeSpeedModifier::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void TimeSpeedModifier::_Apply() {
+    gSaveContext.save.timeSpeedOffset = parameters[0];
 }
 } // namespace GameInteractionEffect

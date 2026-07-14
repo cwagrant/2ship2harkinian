@@ -41,6 +41,19 @@ void OnItemGiveHandler(u8 item) {
     Sail::Instance->SendJsonToRemote(payload);
 }
 
+void OnOpenTextHandler(u16* textId, bool* loadFromMessageTable) {
+    if (!Sail::Instance->isConnected)
+        return;
+
+    nlohmann::json payload;
+    payload["id"] = std::rand();
+    payload["type"] = "hook";
+    payload["hook"]["type"] = "OnOpenText";
+    payload["hook"]["textId"] = *textId;
+
+    Sail::Instance->SendJsonToRemote(payload);
+}
+
 void OnActorInitHandler(void* refActor) {
     if (!Sail::Instance->isConnected)
         return;
@@ -146,66 +159,66 @@ void Sail::Enable() {
     Network::Enable(CVarGetString("gNetwork.Sail.Host", "127.0.0.1"), CVarGetInteger("gNetwork.Sail.Port", 43384));
 }
 
-#define HANDLE_ID_SUBSCRIBE(hookType) \
-    { \
-        if (eventName == #hookType) { \
-            if (payload.contains("eventIdFilter")) { \
-                int32_t eventIdFilter = payload["eventIdFilter"].get<int32_t>(); \
-                if (!filteredHookIds[eventName].contains(eventIdFilter)) { \
-                    filteredHookIds[eventName][eventIdFilter] = \
-                        GameInteractor::Instance->RegisterGameHookForID<GameInteractor::hookType>(eventIdFilter, \
-                                                                                                    hookType##Handler); \
-                } \
-            } else { \
-                if (!hookIds.contains(eventName)) { \
-                    hookIds[eventName] = \
-                        GameInteractor::Instance->RegisterGameHook<GameInteractor::hookType>(hookType##Handler); \
-                } \
-            } \
-            responsePayload["status"] = "success"; \
-        } \
+#define HANDLE_ID_SUBSCRIBE(hookType)                                                                                 \
+    {                                                                                                                 \
+        if (eventName == #hookType) {                                                                                 \
+            if (payload.contains("eventIdFilter")) {                                                                  \
+                int32_t eventIdFilter = payload["eventIdFilter"].get<int32_t>();                                      \
+                if (!filteredHookIds[eventName].contains(eventIdFilter)) {                                            \
+                    filteredHookIds[eventName][eventIdFilter] =                                                       \
+                        GameInteractor::Instance->RegisterGameHookForID<GameInteractor::hookType>(eventIdFilter,      \
+                                                                                                  hookType##Handler); \
+                }                                                                                                     \
+            } else {                                                                                                  \
+                if (!hookIds.contains(eventName)) {                                                                   \
+                    hookIds[eventName] =                                                                              \
+                        GameInteractor::Instance->RegisterGameHook<GameInteractor::hookType>(hookType##Handler);      \
+                }                                                                                                     \
+            }                                                                                                         \
+            responsePayload["status"] = "success";                                                                    \
+        }                                                                                                             \
     }
 
-#define HANDLE_SUBSCRIBE(hookType) \
-    { \
-        if (eventName == #hookType) { \
-            if (!hookIds.contains(eventName)) { \
-                hookIds[eventName] = \
+#define HANDLE_SUBSCRIBE(hookType)                                                                           \
+    {                                                                                                        \
+        if (eventName == #hookType) {                                                                        \
+            if (!hookIds.contains(eventName)) {                                                              \
+                hookIds[eventName] =                                                                         \
                     GameInteractor::Instance->RegisterGameHook<GameInteractor::hookType>(hookType##Handler); \
-            } \
-            responsePayload["status"] = "success"; \
-        } \
+            }                                                                                                \
+            responsePayload["status"] = "success";                                                           \
+        }                                                                                                    \
     }
 
-#define HANDLE_ID_UNSUBSCRIBE(hookType) \
-    { \
-        if (eventName == #hookType) { \
-            if (payload.contains("eventIdFilter")) { \
-                int32_t eventIdFilter = payload["eventIdFilter"].get<int32_t>(); \
-                if (filteredHookIds[eventName].contains(eventIdFilter)) { \
-                    GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::hookType>( \
-                        filteredHookIds[eventName][eventIdFilter]); \
-                    filteredHookIds[eventName].erase(eventIdFilter); \
-                } \
-            } else { \
-                if (hookIds.contains(eventName)) { \
+#define HANDLE_ID_UNSUBSCRIBE(hookType)                                                                         \
+    {                                                                                                           \
+        if (eventName == #hookType) {                                                                           \
+            if (payload.contains("eventIdFilter")) {                                                            \
+                int32_t eventIdFilter = payload["eventIdFilter"].get<int32_t>();                                \
+                if (filteredHookIds[eventName].contains(eventIdFilter)) {                                       \
+                    GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::hookType>(                \
+                        filteredHookIds[eventName][eventIdFilter]);                                             \
+                    filteredHookIds[eventName].erase(eventIdFilter);                                            \
+                }                                                                                               \
+            } else {                                                                                            \
+                if (hookIds.contains(eventName)) {                                                              \
                     GameInteractor::Instance->UnregisterGameHook<GameInteractor::hookType>(hookIds[eventName]); \
-                    hookIds.erase(eventName); \
-                } \
-            } \
-            responsePayload["status"] = "success"; \
-        } \
+                    hookIds.erase(eventName);                                                                   \
+                }                                                                                               \
+            }                                                                                                   \
+            responsePayload["status"] = "success";                                                              \
+        }                                                                                                       \
     }
 
-#define HANDLE_UNSUBSCRIBE(hookType) \
-    { \
-        if (eventName == #hookType) { \
-            if (hookIds.contains(eventName)) { \
+#define HANDLE_UNSUBSCRIBE(hookType)                                                                        \
+    {                                                                                                       \
+        if (eventName == #hookType) {                                                                       \
+            if (hookIds.contains(eventName)) {                                                              \
                 GameInteractor::Instance->UnregisterGameHook<GameInteractor::hookType>(hookIds[eventName]); \
-                hookIds.erase(eventName); \
-            } \
-            responsePayload["status"] = "success"; \
-        } \
+                hookIds.erase(eventName);                                                                   \
+            }                                                                                               \
+            responsePayload["status"] = "success";                                                          \
+        }                                                                                                   \
     }
 
 void Sail::OnIncomingJson(nlohmann::json payload) {
@@ -322,6 +335,7 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
             HANDLE_SUBSCRIBE(OnSceneFlagSet);
             HANDLE_SUBSCRIBE(OnSceneFlagUnset);
             HANDLE_SUBSCRIBE(OnSaveLoad);
+            HANDLE_ID_SUBSCRIBE(OnOpenText);
 
             responsePayload["status"] = "success";
             SendJsonToRemote(responsePayload);
@@ -344,6 +358,7 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
             HANDLE_UNSUBSCRIBE(OnSceneFlagSet);
             HANDLE_UNSUBSCRIBE(OnSceneFlagUnset);
             HANDLE_UNSUBSCRIBE(OnSaveLoad);
+            HANDLE_ID_UNSUBSCRIBE(OnOpenText);
 
             SendJsonToRemote(responsePayload);
             return;
@@ -368,77 +383,102 @@ GameInteractionEffectBase* Sail::EffectFromJson(nlohmann::json payload) {
 
     std::string name = payload["name"].get<std::string>();
 
+    // A missing/short "parameters" array must not silently fall back to zero-initialized
+    // parameters: for effects like GiveItem/RemoveItem, parameter 0 == 0 means Ocarina of Time
+    // (ITEM_OCARINA_OF_TIME is 0x00), and for SetPlayerHealth it means instant death.
+    auto hasParameters = [&](size_t count) {
+        return payload.contains("parameters") && payload["parameters"].is_array() &&
+               payload["parameters"].size() >= count;
+    };
+
     if (name == "FillMagic") {
         return new GameInteractionEffect::FillMagic();
     } else if (name == "EmptyMagic") {
         return new GameInteractionEffect::EmptyMagic();
     } else if (name == "ModifyRupees") {
-        auto effect = new GameInteractionEffect::ModifyRupees();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::ModifyRupees();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "RemoveItem") {
-        auto effect = new GameInteractionEffect::RemoveItem();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::RemoveItem();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "GiveItem") {
-        auto effect = new GameInteractionEffect::GiveItem();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::GiveItem();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "ModifyHealth") {
-        auto effect = new GameInteractionEffect::ModifyHealth();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::ModifyHealth();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "SetPlayerHealth") {
-        auto effect = new GameInteractionEffect::SetPlayerHealth();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::SetPlayerHealth();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "ModifyHeartContainers") {
-        auto effect = new GameInteractionEffect::ModifyHeartContainers();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::ModifyHeartContainers();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "FreezePlayer") {
         return new GameInteractionEffect::FreezePlayer();
     } else if (name == "PlayerInvincibility") {
         return new GameInteractionEffect::PlayerInvincibility();
     } else if (name == "KnockbackPlayer") {
-        auto effect = new GameInteractionEffect::KnockbackPlayer();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::KnockbackPlayer();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "MoonCrash") {
         return new GameInteractionEffect::MoonCrash();
     } else if (name == "TeleportPlayer") {
-        auto effect = new GameInteractionEffect::TeleportPlayer();
-        if (payload.contains("parameters")) {
-            effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::TeleportPlayer();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else if (name == "ShowTextbox") {
-        auto effect = new GameInteractionEffect::ShowTextbox();
-        if (payload.contains("parameters")) {
-            effect->message = payload["parameters"][0].get<std::string>();
+        if (!hasParameters(1)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::ShowTextbox();
+        effect->message = payload["parameters"][0].get<std::string>();
         return effect;
     } else if (name == "SpeedModifier") {
-        auto effect = new GameInteractionEffect::SpeedModifier();
-        if (payload.contains("parameters")) {
-            effect->mode = payload["parameters"][0].get<int32_t>();
-            effect->toggle = payload["parameters"][1].get<int32_t>();
-            effect->value = payload["parameters"][2].get<float>();
+        if (!hasParameters(3)) {
+            return nullptr;
         }
+        auto effect = new GameInteractionEffect::SpeedModifier();
+        effect->mode = payload["parameters"][0].get<int32_t>();
+        effect->toggle = payload["parameters"][1].get<int32_t>();
+        effect->value = payload["parameters"][2].get<float>();
+        return effect;
+    } else if (name == "TimeSpeedModifier") {
+        if (!hasParameters(1)) {
+            return nullptr;
+        }
+        auto effect = new GameInteractionEffect::TimeSpeedModifier();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
     } else {
         SPDLOG_INFO("[Sail] Unknown effect name: {}", name);
@@ -454,13 +494,13 @@ void Sail::OnDisconnected() {
     RegisterHooks();
 }
 
-#define HANDLE_ID_UNREGISTER(hookType) \
-    if (eventName == #hookType) { \
+#define HANDLE_ID_UNREGISTER(hookType)                                                       \
+    if (eventName == #hookType) {                                                            \
         GameInteractor::Instance->UnregisterGameHookForID<GameInteractor::hookType>(hookId); \
     }
 
-#define HANDLE_UNREGISTER(hookType) \
-    if (eventName == #hookType) { \
+#define HANDLE_UNREGISTER(hookType)                                                     \
+    if (eventName == #hookType) {                                                       \
         GameInteractor::Instance->UnregisterGameHook<GameInteractor::hookType>(hookId); \
     }
 
@@ -476,6 +516,7 @@ void Sail::RegisterHooks() {
             HANDLE_UNREGISTER(OnSceneFlagSet);
             HANDLE_UNREGISTER(OnSceneFlagUnset);
             HANDLE_UNREGISTER(OnSaveLoad);
+            HANDLE_UNREGISTER(OnOpenText);
         }
         hookIds.clear();
 
@@ -485,6 +526,7 @@ void Sail::RegisterHooks() {
                 HANDLE_ID_UNREGISTER(OnItemGive);
                 HANDLE_ID_UNREGISTER(OnActorInit);
                 HANDLE_ID_UNREGISTER(OnActorKill);
+                HANDLE_ID_UNREGISTER(OnOpenText);
             }
         }
         filteredHookIds.clear();

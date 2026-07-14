@@ -2,6 +2,7 @@
 #include "z64light.h"
 #include "z64math.h"
 #include <libultraship/bridge/consolevariablebridge.h>
+#include "2s2h/GameInteractor/GameInteractor.h"
 
 typedef enum {
     /* 0x00 */ LIGHTNING_BOLT_START,
@@ -1220,7 +1221,9 @@ void Environment_UpdateTime(PlayState* play, EnvironmentContext* envCtx, PauseCo
                             GameOverContext* gameOverCtx) {
     u16 time;
 
-    if (!sEnvIsTimeStopped && (pauseCtx->state == PAUSE_STATE_OFF) && (gameOverCtx->state == GAMEOVER_INACTIVE)) {
+    if (!sEnvIsTimeStopped &&
+        ((pauseCtx->state == PAUSE_STATE_OFF) || !GameInteractor_Should(VB_PAUSE_STOPS_TIME, true)) &&
+        (gameOverCtx->state == GAMEOVER_INACTIVE)) {
         if ((msgCtx->msgMode == MSGMODE_NONE) || (msgCtx->currentTextId == 0xF7) || (msgCtx->currentTextId == 0x20D2) ||
             (msgCtx->currentTextId == 0x140C) ||
             ((msgCtx->currentTextId >= 0x100) && (msgCtx->currentTextId <= 0x200)) ||
@@ -1796,6 +1799,12 @@ void Environment_Update(PlayState* play, EnvironmentContext* envCtx, LightContex
         Environment_UpdateSun(play);
         Environment_UpdateLights(play, envCtx, lightCtx);
         Environment_UpdatePostmanEvents(play);
+    } else if (!GameInteractor_Should(VB_PAUSE_STOPS_TIME, true)) {
+        // Vanilla stops the clock entirely while paused (Environment_UpdateTime is only ever called
+        // from this PAUSE_STATE_OFF branch); when overridden, call it here too so the clock keeps
+        // advancing in the pause menu. The rest of this block (rain/sun/lights/postman events) stays
+        // paused as normal.
+        Environment_UpdateTime(play, envCtx, pauseCtx, msgCtx, gameOverCtx);
     }
 }
 
