@@ -362,6 +362,50 @@ void Sail::OnIncomingJson(nlohmann::json payload) {
 
             SendJsonToRemote(responsePayload);
             return;
+        } else if (payloadType == "query") {
+            if (!payload.contains("query")) {
+                SPDLOG_ERROR("[Sail] Received query payload without query");
+                SendJsonToRemote(responsePayload);
+                return;
+            }
+
+            std::string query = payload["query"].get<std::string>();
+
+            if (query == "gameTime") {
+                if (gPlayState == NULL) {
+                    responsePayload["status"] = "try_again";
+                    SendJsonToRemote(responsePayload);
+                    return;
+                }
+
+                responsePayload["status"] = "success";
+                responsePayload["day"] = gSaveContext.save.day;
+                responsePayload["time"] = gSaveContext.save.time;
+                SendJsonToRemote(responsePayload);
+                return;
+            } else if (query == "timeSpeed") {
+                if (gPlayState == NULL) {
+                    responsePayload["status"] = "try_again";
+                    SendJsonToRemote(responsePayload);
+                    return;
+                }
+
+                // rTimeSpeed: the scene-driven base rate (0 in menus/some scenes, normally 3 during
+                // gameplay). timeSpeedOffset: what TimeSpeedModifier sets. effectiveTimeSpeed: the
+                // actual clock units added per logic tick (what Environment_UpdateTime uses), i.e.
+                // rTimeSpeed + timeSpeedOffset, or 0 if rTimeSpeed itself is 0 - this is the one to
+                // watch to know how fast the clock is really moving right now.
+                responsePayload["status"] = "success";
+                responsePayload["rTimeSpeed"] = R_TIME_SPEED;
+                responsePayload["timeSpeedOffset"] = gSaveContext.save.timeSpeedOffset;
+                responsePayload["effectiveTimeSpeed"] = Environment_GetTimeSpeed(gPlayState);
+                SendJsonToRemote(responsePayload);
+                return;
+            }
+
+            SPDLOG_ERROR("[Sail] Unknown query: {}", query);
+            SendJsonToRemote(responsePayload);
+            return;
         } else {
             SPDLOG_ERROR("[Sail] Unknown payload type: {}", payloadType);
             SendJsonToRemote(responsePayload);
@@ -479,6 +523,9 @@ GameInteractionEffectBase* Sail::EffectFromJson(nlohmann::json payload) {
         }
         auto effect = new GameInteractionEffect::TimeSpeedModifier();
         effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        if (hasParameters(2)) {
+            effect->parameters[1] = payload["parameters"][1].get<int32_t>();
+        }
         return effect;
     } else if (name == "SetTime") {
         if (!hasParameters(2)) {
@@ -490,6 +537,8 @@ GameInteractionEffectBase* Sail::EffectFromJson(nlohmann::json payload) {
         effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         effect->parameters[1] = payload["parameters"][1].get<int32_t>();
         return effect;
+    } else if (name == "RestartCycle") {
+        return new GameInteractionEffect::RestartCycle();
     } else {
         SPDLOG_INFO("[Sail] Unknown effect name: {}", name);
         return nullptr;

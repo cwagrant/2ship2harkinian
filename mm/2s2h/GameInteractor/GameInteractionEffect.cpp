@@ -351,7 +351,98 @@ GameInteractionEffectQueryResult TimeSpeedModifier::CanBeApplied() {
 }
 
 void TimeSpeedModifier::_Apply() {
-    gSaveContext.save.timeSpeedOffset = parameters[0];
+    if ((parameters[1] > 0) && (parameters[0] > parameters[1])) {
+        gSaveContext.save.timeSpeedOffset = parameters[1];
+    } else {
+        gSaveContext.save.timeSpeedOffset = parameters[0];
+    }
+}
+
+// MARK: - RestartCycle
+GameInteractionEffectQueryResult RestartCycle::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    } else if ((gPlayState->transitionTrigger != TRANS_TRIGGER_OFF) ||
+               (gPlayState->transitionMode != TRANS_MODE_OFF)) {
+        // Mirrors func_8082DA90's guard before applying the Song of Time warp below.
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void RestartCycle::_Apply() {
+    // Setting msgMode = MSGMODE_NEW_CYCLE_0 alone isn't enough: that state machine (z_message.c)
+    // runs Sram_SaveEndOfCycle and gets as far as setting ocarinaMode = OCARINA_MODE_APPLY_SOT,
+    // but nothing ever consumes that flag - the code that does (z_player.c's
+    // OCARINA_MODE_APPLY_SOT handling, which sets nextEntrance/transitionTrigger to actually warp
+    // into the "new cycle begins" cutscene) only runs from the player actor's ocarina-playing
+    // action state, which is never entered this way. So we do both halves ourselves: the save
+    // reset (mirroring MSGMODE_NEW_CYCLE_0's handler) and the warp (mirroring OCARINA_MODE_APPLY_SOT's).
+    s16 savedDay = gSaveContext.save.day;
+    u16 savedTime = gSaveContext.save.time;
+    s16 savedCutsceneIndex = gSaveContext.save.cutsceneIndex;
+
+    Sram_SaveEndOfCycle(gPlayState);
+    gSaveContext.timerStates[TIMER_ID_MOON_CRASH] = TIMER_STATE_OFF;
+
+    // Sram_SaveEndOfCycle doesn't touch these - in vanilla, reverting to human form/no mask is
+    // done by the CS_MISC_PLAYER_FORM_HUMAN command in the "dawn of a new day" cutscene's own
+    // script (z_demo.c), not by the save-reset step. Relying on that here would mean a player who
+    // was mid-transformation (e.g. Fierce Deity) when RestartCycle fires stays that way unless our
+    // synthetic warp happens to trigger that exact cutscene command, which isn't guaranteed the
+    // same way it is for the real Song of Time flow. Reset them directly instead.
+    gSaveContext.save.playerForm = PLAYER_FORM_HUMAN;
+    gSaveContext.save.equippedMask = PLAYER_MASK_NONE;
+
+    // Write the "start of cycle" backup snapshot with the CORRECT day=1/dawn state, before
+    // restoring the live save below. If a moon crash ever happens without another RestartCycle in
+    // between, Sram_ResetSaveFromMoonCrash reloads this exact flash slot verbatim (a raw memcpy,
+    // no DayTelop/cutscene correction applied on reload) - so whatever day value is captured here
+    // is exactly what the player lands on after the crash. Capturing it only AFTER restoring
+    // savedDay/savedTime below would flash-write whatever stale day the *previous* cycle ended on
+    // (e.g. day=4 from an earlier crash) instead of day=1, landing the post-crash reload on that
+    // stale day instead of back at Day 1.
+    gSaveContext.save.day = 1;
+    gSaveContext.save.time = CLOCK_TIME(6, 0);
+
+    if (gSaveContext.fileNum != 0xFF) {
+        Sram_SetFlashPagesDefault(&gPlayState->sramCtx,
+                                  gFlashSaveStartPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER],
+                                  gFlashSpecialSaveNumPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER]);
+        Sram_StartWriteToFlashDefault(&gPlayState->sramCtx);
+    }
+
+    // Now restore the pre-reset day/time/cutsceneIndex for the LIVE save, same as vanilla's
+    // MSGMODE_NEW_CYCLE_0 handler (z_message.c:6210-6222) does. Sram_SaveEndOfCycle sets time to
+    // CLOCK_TIME(6,0) - 1, i.e. one unit before dawn; leaving that (or the day=1/dawn value just
+    // flashed above) live for even one more frame in the *currently running* scene would let the
+    // existing EnTest4 actor's day/night transition detector (z_en_test4.c:465-480) see the very
+    // next natural tick cross the dawn threshold and treat it as a legitimate transition,
+    // incrementing `day` before the cutscene warp below even takes effect.
+    //
+    // We deliberately do NOT try to force day=1/dawn-time on the LIVE save ourselves afterward (an
+    // earlier version of this code did, via a deferred OnSceneInit hook) - the 0xFFF7 cutscene we
+    // warp into below contains CS_MISC_DAWN_OF_A_NEW_DAY (z_demo.c), which hands off to vanilla's
+    // DayTelop_Update (z_daytelop.c). That code unconditionally sets day=1 and time=CLOCK_TIME(6,0)
+    // once its ~2-3 second countdown finishes - day=0 is only ever a momentary value inside
+    // Sram_SaveEndOfCycle itself, never a stable, observable state in normal play (day=0/4 are
+    // called out elsewhere in this codebase as save-editor-only anomalies). Trying to force day=1
+    // on the live save ourselves just fights a battle DayTelop_Update always wins moments later,
+    // and doing so around a live scene transition is exactly what caused the second version of this
+    // bug. Restoring the pre-reset values here and letting the same vanilla cutscene machinery real
+    // Song of Time uses settle on day=1 is simpler and matches vanilla exactly.
+    gSaveContext.save.day = savedDay;
+    gSaveContext.save.time = savedTime;
+    gSaveContext.save.cutsceneIndex = savedCutsceneIndex;
+
+    if (gSaveContext.save.saveInfo.playerData.threeDayResetCount == 1) {
+        gPlayState->nextEntrance = ENTRANCE(CUTSCENE, 1);
+    } else {
+        gPlayState->nextEntrance = ENTRANCE(CUTSCENE, 0);
+    }
+    gSaveContext.nextCutsceneIndex = 0xFFF7;
+    gPlayState->transitionTrigger = TRANS_TRIGGER_START;
 }
 
 // MARK: - SetTime

@@ -1265,10 +1265,19 @@ void Sram_ResetSaveFromMoonCrash(SramContext* sramCtx) {
 
     if (SysFlashrom_ReadData(sramCtx->saveBuf, gFlashSaveStartPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER],
                              gFlashSaveNumPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER]) != 0) {
-        SysFlashrom_ReadData(
-            sramCtx->saveBuf,
-            gFlashSaveStartPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER + FLASH_SAVE_BACKUP_OFFSET],
-            gFlashSaveNumPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER + FLASH_SAVE_BACKUP_OFFSET]);
+        if (SysFlashrom_ReadData(
+                sramCtx->saveBuf,
+                gFlashSaveStartPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER + FLASH_SAVE_BACKUP_OFFSET],
+                gFlashSaveNumPages[gSaveContext.fileNum * FLASH_SAVE_MAIN_MULTIPLIER + FLASH_SAVE_BACKUP_OFFSET]) != 0) {
+            // Both the main and backup "start of cycle" slots failed to read - e.g. this file has
+            // never had an Owl Save/bed save/Song of Time save yet, so neither exists on disk. The
+            // memset above left saveBuf all-zero; blindly memcpy'ing that in below would zero
+            // playerForm (0 = Fierce Deity), every inventory item (0 = Ocarina of Time - a real
+            // empty slot is ITEM_NONE = 0xFF, not 0), and health, rather than actually restoring a
+            // start-of-cycle state. There's nothing valid to reset to, so leave the live save as-is
+            // instead of corrupting it with zeroed memory.
+            return;
+        }
     }
     memcpy(&gSaveContext.save, sramCtx->saveBuf, sizeof(Save));
     if (CHECK_NEWF(gSaveContext.save.saveInfo.playerData.newf)) {
