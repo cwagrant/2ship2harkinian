@@ -120,6 +120,13 @@ class TimeSpeedModifier : public GameInteractionEffectBase, public Parameterized
     GameInteractionEffectQueryResult CanBeApplied() override;
     void _Apply() override;
 };
+
+// Sets the current day and time of day. parameters[0] = day (e.g. 1 for the first day),
+// parameters[1] = time of day as a u16 CLOCK_TIME value (0x0000-0xFFFF).
+class SetTime : public GameInteractionEffectBase, public ParameterizedGameInteractionEffect {
+    GameInteractionEffectQueryResult CanBeApplied() override;
+    void _Apply() override;
+};
 } // namespace GameInteractionEffect
 
 #endif /* __cplusplus */

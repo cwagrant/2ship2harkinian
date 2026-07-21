@@ -480,6 +480,16 @@ GameInteractionEffectBase* Sail::EffectFromJson(nlohmann::json payload) {
         auto effect = new GameInteractionEffect::TimeSpeedModifier();
         effect->parameters[0] = payload["parameters"][0].get<int32_t>();
         return effect;
+    } else if (name == "SetTime") {
+        if (!hasParameters(2)) {
+            return nullptr;
+        }
+        // parameters[0] = day (1-3 for the three in-game days), parameters[1] = time of day as a
+        // u16 clock value (0x0000-0xFFFF). e.g. day 1 + CLOCK_TIME(6, 0) == dawn of the first day.
+        auto effect = new GameInteractionEffect::SetTime();
+        effect->parameters[0] = payload["parameters"][0].get<int32_t>();
+        effect->parameters[1] = payload["parameters"][1].get<int32_t>();
+        return effect;
     } else {
         SPDLOG_INFO("[Sail] Unknown effect name: {}", name);
         return nullptr;

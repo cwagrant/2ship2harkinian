@@ -178,8 +178,9 @@ EnTest4* FindEnTest4Actor() {
 }
 
 void UpdateGameTime(u16 gameTime) {
-    bool newTimeIsNight = (gameTime > CLOCK_TIME(18, 0)) || (gameTime < CLOCK_TIME(6, 0));
-    bool prevTimeIsNight = (CURRENT_TIME > CLOCK_TIME(18, 0)) || (CURRENT_TIME < CLOCK_TIME(6, 0));
+    // Night is [18:00, 6:00), matching the game's canonical IsNight (see ClockShuffle DUSK_TIME).
+    bool newTimeIsNight = (gameTime >= CLOCK_TIME(18, 0)) || (gameTime < CLOCK_TIME(6, 0));
+    bool prevTimeIsNight = (CURRENT_TIME >= CLOCK_TIME(18, 0)) || (CURRENT_TIME < CLOCK_TIME(6, 0));
 
     gSaveContext.save.time = gameTime;
 
@@ -236,6 +237,39 @@ void UpdateGameTime(u16 gameTime) {
             objTokeiStep->dyna.actor.draw = ObjTokeiStep_DrawOpen;
             ObjTokeiStep_SetupOpen(objTokeiStep);
         }
+    }
+}
+
+// Sets both the day and the time of day together. Coordinates the half-day actor respawn so
+// it happens exactly once even when both the day and the day/night boundary change. Shared by
+// the Save Editor UI and the Sail "SetTime" effect.
+void UpdateGameDayTime(s32 day, u16 time) {
+    bool dayChanged = (gSaveContext.save.day != day);
+
+    // Determine whether the time change alone crosses a day/night boundary before the current
+    // time is overwritten; UpdateGameTime uses the same check to decide on its own respawn.
+    bool newTimeIsNight = (time >= CLOCK_TIME(18, 0)) || (time < CLOCK_TIME(6, 0));
+    bool prevTimeIsNight = (CURRENT_TIME >= CLOCK_TIME(18, 0)) || (CURRENT_TIME < CLOCK_TIME(6, 0));
+    bool crossesNightBoundary = (newTimeIsNight != prevTimeIsNight);
+
+    // Apply the new day first so the time-of-day logic (EnTest4 bell times, clock tower) inside
+    // UpdateGameTime operates against the correct day.
+    gSaveContext.save.day = day;
+    gSaveContext.save.eventDayCount = CURRENT_DAY;
+
+    if (dayChanged && gPlayState != NULL) {
+        Interface_NewDay(gPlayState, CURRENT_DAY);
+        Environment_NewDay(&gPlayState->envCtx);
+    }
+
+    // Handles the time of day, weather, sequences, EnTest4 sync and clock tower. It flips
+    // numSetupActors itself when the time crosses a day/night boundary.
+    UpdateGameTime(time);
+
+    // If the day changed without crossing a night boundary, UpdateGameTime did not respawn the
+    // half-day actors, so trigger the respawn here for the new day.
+    if (dayChanged && !crossesNightBoundary && gPlayState != NULL) {
+        gPlayState->numSetupActors = -gPlayState->numSetupActors;
     }
 }
 

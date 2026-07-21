@@ -20,6 +20,10 @@ extern "C" {
 #include "functions.h"
 }
 
+// Defined in DeveloperTools/SaveEditor.cpp; sets the day and time of day with the full
+// day/night transition handling (weather, sequences, clock actor, half-day actor respawn).
+void UpdateGameDayTime(s32 day, u16 time);
+
 #define HEART_CONTAINER_HEALTH 0x10
 #define MIN_HEALTH_CAPACITY (3 * HEART_CONTAINER_HEALTH)
 #define MAX_HEALTH_CAPACITY (20 * HEART_CONTAINER_HEALTH)
@@ -348,5 +352,19 @@ GameInteractionEffectQueryResult TimeSpeedModifier::CanBeApplied() {
 
 void TimeSpeedModifier::_Apply() {
     gSaveContext.save.timeSpeedOffset = parameters[0];
+}
+
+// MARK: - SetTime
+GameInteractionEffectQueryResult SetTime::CanBeApplied() {
+    if (gPlayState == NULL) {
+        return GameInteractionEffectQueryResult::TemporarilyNotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void SetTime::_Apply() {
+    // parameters[0] = day (e.g. 1 = first day), parameters[1] = time of day (CLOCK_TIME units)
+    UpdateGameDayTime(parameters[0], (u16)parameters[1]);
 }
 } // namespace GameInteractionEffect
