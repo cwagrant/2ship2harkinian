@@ -11,6 +11,7 @@
 #include "overlays/gamestates/ovl_daytelop/z_daytelop.h"
 #include "overlays/actors/ovl_En_Horse/z_en_horse.h"
 #include "2s2h/GameInteractor/GameInteractor.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 
 #define FLAGS (ACTOR_FLAG_UPDATE_CULLING_DISABLED | ACTOR_FLAG_DRAW_CULLING_DISABLED | ACTOR_FLAG_FREEZE_EXCEPTION)
 
@@ -130,6 +131,8 @@ void EnTest4_HandleDayNightSwap(EnTest4* this, PlayState* play) {
     static s16 sNightOfTextIds[] = { 0x1BB4, 0x1BB5, 0x1BB6 };
     // "Dawn of ..." (Note: first two message are the same)
     static s16 sDawnOfTextIds[] = { 0x1BB2, 0x1BB2, 0x1BB3 };
+    // 2S2H [Enhancement] Force the "no cutscene" swap (day advances in place, no transition cutscene).
+    s32 skipDayTransition = CVarGetInteger("gEnhancements.Cutscenes.SkipDayTransition", 0);
 
     if (this->daytimeIndex != THREEDAY_DAYTIME_NIGHT) {
         // Previously day, turning night
@@ -141,7 +144,8 @@ void EnTest4_HandleDayNightSwap(EnTest4* this, PlayState* play) {
         } else {
             Message_DisplaySceneTitleCard(play, sNightOfTextIds[CURRENT_DAY - 1]);
         }
-    } else if ((sCsIdList[this->daytimeIndex] <= CS_ID_NONE) || (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) {
+    } else if ((sCsIdList[this->daytimeIndex] <= CS_ID_NONE) || (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON) ||
+               skipDayTransition) {
         // Previously night, turning day, without a cutscene
         Sram_IncrementDay();
         gSaveContext.save.time = CLOCK_TIME(6, 0);
@@ -162,7 +166,8 @@ void EnTest4_HandleDayNightSwap(EnTest4* this, PlayState* play) {
 
     if (gSaveContext.cutsceneTrigger == 0) {
         // No scripted cutscene
-        if ((sCsIdList[this->daytimeIndex] > CS_ID_NONE) && !(play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) {
+        if ((sCsIdList[this->daytimeIndex] > CS_ID_NONE) &&
+            !(play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON) && !skipDayTransition) {
             // Day-Night transition cutscene
             this->actionFunc = EnTest4_HandleCutscene;
             sCurCsId = sCsIdList[this->daytimeIndex];
@@ -308,6 +313,9 @@ void EnTest4_GetBellTimeOnDay3(EnTest4* this) {
  * Get the next bell time and shrinks screen near the end of the day on days 1 and 2
  */
 void EnTest4_GetBellTimeAndShrinkScreenBeforeDay3(EnTest4* this, PlayState* play) {
+    // 2S2H [Enhancement] Skip the pre-dawn screen-shrink ("zoom") that leads into the day transition cutscene.
+    s32 skipDayTransition = CVarGetInteger("gEnhancements.Cutscenes.SkipDayTransition", 0);
+
     gSaveContext.screenScale = 1000.0f;
 
     if ((CURRENT_TIME >= CLOCK_TIME(6, 0)) && (CURRENT_TIME < CLOCK_TIME(18, 0))) {
@@ -346,7 +354,7 @@ void EnTest4_GetBellTimeAndShrinkScreenBeforeDay3(EnTest4* this, PlayState* play
         }
 
         if ((sCsIdList[this->daytimeIndex] <= CS_ID_NONE) || (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON) ||
-            (CURRENT_DAY == 3) || (CURRENT_TIME >= CLOCK_TIME(17, 0))) {
+            (CURRENT_DAY == 3) || (CURRENT_TIME >= CLOCK_TIME(17, 0)) || skipDayTransition) {
             gSaveContext.screenScale = 1000.0f;
         }
         if (gSaveContext.screenScale != 1000.0f) {
@@ -360,6 +368,8 @@ void EnTest4_Init(Actor* thisx, PlayState* play) {
     EnTest4* this = (EnTest4*)thisx;
     Player* player = GET_PLAYER(play);
     s8 csId = this->actor.csId;
+    // 2S2H [Enhancement] Ensure the screen isn't left shrunk when skipping the day transition.
+    s32 skipDayTransition = CVarGetInteger("gEnhancements.Cutscenes.SkipDayTransition", 0);
 
     sCsIdList[THREEDAY_DAYTIME_NIGHT] = csId;
     if (csId > CS_ID_NONE) {
@@ -423,7 +433,8 @@ void EnTest4_Init(Actor* thisx, PlayState* play) {
 
     this->prevBellTime = CURRENT_TIME;
 
-    if ((sCsIdList[this->daytimeIndex] <= CS_ID_NONE) || (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) {
+    if ((sCsIdList[this->daytimeIndex] <= CS_ID_NONE) || (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON) ||
+        skipDayTransition) {
         gSaveContext.screenScaleFlag = false;
         gSaveContext.screenScale = 1000.0f;
     }
@@ -443,6 +454,9 @@ void EnTest4_HandleEvents(EnTest4* this, PlayState* play) {
         CLOCK_TIME(18, 0), // THREEDAY_DAYTIME_DAY
     };
     Player* player = GET_PLAYER(play);
+    // 2S2H [Enhancement] When enabled, route day/night transitions through the vanilla "no cutscene" path so the
+    // day advances in place with no scene reload, no "Dawn of..." DayTelop screen, and no transition cutscene.
+    s32 skipDayTransition = CVarGetInteger("gEnhancements.Cutscenes.SkipDayTransition", 0);
 
     if ((play->transitionMode == TRANS_MODE_OFF) && !Play_InCsMode(play) && (play->numSetupActors <= 0) &&
         (play->roomCtx.status == 0) && !Play_IsDebugCamEnabled()) {
@@ -479,8 +493,9 @@ void EnTest4_HandleEvents(EnTest4* this, PlayState* play) {
                     Interface_StartMoonCrash(play);
                     Actor_Kill(&this->actor);
                     SET_EVENTINF(EVENTINF_17);
-                } else if (((sCsIdList[this->daytimeIndex] <= CS_ID_NONE) ||
-                            (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) &&
+                } else if ((((sCsIdList[this->daytimeIndex] <= CS_ID_NONE) ||
+                             (play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) ||
+                            skipDayTransition) &&
                            (CURRENT_DAY != 3)) {
                     // Turn day without cutscene
                     EnTest4_HandleDayNightSwap(this, play);
@@ -508,7 +523,8 @@ void EnTest4_HandleEvents(EnTest4* this, PlayState* play) {
                 }
             }
 
-            if ((sCsIdList[this->daytimeIndex] > CS_ID_NONE) && !(play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON)) {
+            if ((sCsIdList[this->daytimeIndex] > CS_ID_NONE) &&
+                !(play->actorCtx.flags & ACTORCTX_FLAG_TELESCOPE_ON) && !skipDayTransition) {
                 player->stateFlags1 |= PLAYER_STATE1_200;
                 this->prevTime = CURRENT_TIME;
             } else {
@@ -516,6 +532,15 @@ void EnTest4_HandleEvents(EnTest4* this, PlayState* play) {
                     this->daytimeIndex = THREEDAY_DAYTIME_DAY;
                 } else {
                     this->daytimeIndex = THREEDAY_DAYTIME_NIGHT;
+                }
+
+                // 2S2H [Enhancement] When skipping the transition, refresh the half-day (day/night-specific)
+                // actors for the new period the same way UpdateGameTime does, so day-dependent NPCs update
+                // in place without the scene reload the DayTelop path would normally perform. Inverting
+                // numSetupActors makes Actor_SpawnSetupActors kill the old period's actors and spawn the new
+                // period's on the next frame.
+                if (skipDayTransition) {
+                    play->numSetupActors = -play->numSetupActors;
                 }
 
                 gSaveContext.save.time += CLOCK_TIME_MINUTE;
@@ -558,7 +583,8 @@ void EnTest4_HandleEvents(EnTest4* this, PlayState* play) {
                     }
                     gSaveContext.nextCutsceneIndex = 0xFFF1;
                     play->transitionTrigger = TRANS_TRIGGER_START;
-                    play->transitionType = TRANS_TYPE_FADE_BLACK;
+                    // 2S2H [Enhancement] Skip the fade-to-black on the Day 3 midnight warp into the final hours.
+                    play->transitionType = skipDayTransition ? TRANS_TYPE_INSTANT : TRANS_TYPE_FADE_BLACK;
                     player->stateFlags1 |= PLAYER_STATE1_200;
                     Actor_Kill(&this->actor);
                 }
@@ -571,8 +597,16 @@ void EnTest4_HandleEvents(EnTest4* this, PlayState* play) {
 }
 
 void EnTest4_HandleCutscene(EnTest4* this, PlayState* play) {
+    // 2S2H [Enhancement] When skipping day transitions, never play the day/night transition cutscene visually.
+    // Fast-forward the transition timer straight to its finalization frame so all state changes (time advance,
+    // day/night swap, player unlock) still run exactly once, but without the camera cutscene.
+    s32 skipDayTransition = CVarGetInteger("gEnhancements.Cutscenes.SkipDayTransition", 0);
+
     if (!this->transitionCsTimer) {
-        if (sCurCsId > CS_ID_NONE) {
+        if (skipDayTransition) {
+            // Jump to just before finalization (60); the < 60 branch will run finalization next frame.
+            this->transitionCsTimer = 59;
+        } else if (sCurCsId > CS_ID_NONE) {
             if (!CutsceneManager_IsNext(sCurCsId)) {
                 CutsceneManager_Queue(sCurCsId);
             } else {
@@ -607,7 +641,8 @@ void EnTest4_HandleCutscene(EnTest4* this, PlayState* play) {
             this->daytimeIndex = THREEDAY_DAYTIME_NIGHT;
         }
 
-        if (sCurCsId > CS_ID_NONE) {
+        // 2S2H [Enhancement] Only stop the cutscene if we actually started it (not when skipping day transitions).
+        if ((sCurCsId > CS_ID_NONE) && !skipDayTransition) {
             CutsceneManager_Stop(sCurCsId);
         }
 

@@ -1557,6 +1557,10 @@ void BenMenu::AddEnhancements() {
         .Options(ComboboxOptions()
                      .Tooltip("Note: This only works in Randomizer currently.")
                      .ComboVec(&skipGetItemCutscenesOptions));
+    AddWidget(path, "Skip Day Transition", WIDGET_CVAR_CHECKBOX)
+        .CVar("gEnhancements.Cutscenes.SkipDayTransition")
+        .Options(CheckboxOptions().Tooltip(
+            "Skips the \"Dawn of the Nth Day\" transition screen shown when a new day begins."));
 
     // Dialogue Enhancements
     path.column = SECTION_COLUMN_2;

@@ -13,6 +13,7 @@
 
 #include "BenPort.h"
 #include "assets/2s2h_assets.h"
+#include <libultraship/bridge/consolevariablebridge.h>
 
 // unused
 UNK_TYPE D_808158E0[] = {
@@ -239,6 +240,9 @@ void DayTelop_LoadGraphics(DayTelopState* this) {
 
 void DayTelop_Init(GameState* thisx) {
     DayTelopState* this = (DayTelopState*)thisx;
+    // 2S2H [Enhancement] Allow skipping the "Dawn of the Nth Day" day transition screen. The day/time bookkeeping
+    // still happens below and in DayTelop_Update; we only shorten the on-screen time and mute the impact chime.
+    s32 skipDayTransition = CVarGetInteger("gEnhancements.Cutscenes.SkipDayTransition", 0);
 
     GameState_SetFramerateDivisor(&this->state, 1);
     Matrix_Init(&this->state);
@@ -246,7 +250,7 @@ void DayTelop_Init(GameState* thisx) {
     View_Init(&this->view, this->state.gfxCtx);
     this->state.main = DayTelop_Main;
     this->state.destroy = DayTelop_Destroy;
-    this->transitionCountdown = 140;
+    this->transitionCountdown = skipDayTransition ? 2 : 140;
     this->fadeInState = DAYTELOP_HOURSTEXT_OFF;
 
     if (gSaveContext.save.day < 9) {
@@ -258,5 +262,7 @@ void DayTelop_Init(GameState* thisx) {
 
     DayTelop_Noop(this);
     DayTelop_LoadGraphics(this);
-    Audio_PlaySfx(NA_SE_OC_TELOP_IMPACT);
+    if (!skipDayTransition) {
+        Audio_PlaySfx(NA_SE_OC_TELOP_IMPACT);
+    }
 }

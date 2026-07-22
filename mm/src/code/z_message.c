@@ -3585,6 +3585,12 @@ void Message_ContinueTextbox(PlayState* play, u16 textId) {
 void Message_DisplaySceneTitleCard(PlayState* play, u16 textId) {
     MessageContext* msgCtx = &play->msgCtx;
 
+    // 2S2H [Enhancement] Suppress the day/night ("Dawn of.../Night of...") transition banners (text 0x1BB2-0x1BB6)
+    // when skipping day transitions. Regular area title cards are unaffected (see "Hide Title Cards" for those).
+    if ((textId >= 0x1BB2) && (textId <= 0x1BB6) && CVarGetInteger("gEnhancements.Cutscenes.SkipDayTransition", 0)) {
+        return;
+    }
+
     msgCtx->msgLength = 0;
     Message_OpenText(play, textId);
     func_80150A84(play);
