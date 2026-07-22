@@ -458,4 +458,23 @@ void SetTime::_Apply() {
     // parameters[0] = day (e.g. 1 = first day), parameters[1] = time of day (CLOCK_TIME units)
     UpdateGameDayTime(parameters[0], (u16)parameters[1]);
 }
+
+// MARK: - SetCVar
+GameInteractionEffectQueryResult SetCVar::CanBeApplied() {
+    // Unlike gameplay effects, toggling a CVar doesn't need an active PlayState. Only guard against
+    // an empty name, which would otherwise write a nameless variable.
+    if (cvar.empty()) {
+        return GameInteractionEffectQueryResult::NotPossible;
+    }
+
+    return GameInteractionEffectQueryResult::Possible;
+}
+
+void SetCVar::_Apply() {
+    CVarSetInteger(cvar.c_str(), value);
+    CVarSave();
+    // Re-run any ShipInit funcs keyed to this CVar so enhancements register/unregister immediately,
+    // matching the behavior of flipping the option in the menu.
+    ShipInit::Init(cvar);
+}
 } // namespace GameInteractionEffect

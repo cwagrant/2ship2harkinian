@@ -142,6 +142,19 @@ class RestartCycle : public GameInteractionEffectBase {
     GameInteractionEffectQueryResult CanBeApplied() override;
     void _Apply() override;
 };
+
+// Sets an integer console variable and applies it live. `cvar` is the full CVar name (e.g.
+// "gEnhancements.Cutscenes.SkipStoryCutscenes") and `value` is the integer to set (0 to disable,
+// non-zero to enable a toggle). After writing, ShipInit::Init(cvar) is run so enhancements keyed to
+// that CVar register/unregister immediately, matching what flipping the option in the menu does.
+class SetCVar : public GameInteractionEffectBase {
+  public:
+    std::string cvar;
+    int32_t value = 0;
+
+    GameInteractionEffectQueryResult CanBeApplied() override;
+    void _Apply() override;
+};
 } // namespace GameInteractionEffect
 
 #endif /* __cplusplus */

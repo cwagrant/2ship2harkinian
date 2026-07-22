@@ -539,6 +539,16 @@ GameInteractionEffectBase* Sail::EffectFromJson(nlohmann::json payload) {
         return effect;
     } else if (name == "RestartCycle") {
         return new GameInteractionEffect::RestartCycle();
+    } else if (name == "SetCVar") {
+        if (!hasParameters(2)) {
+            return nullptr;
+        }
+        // parameters[0] = CVar name (e.g. "gEnhancements.Cutscenes.SkipStoryCutscenes"),
+        // parameters[1] = integer value to set (0 to disable, non-zero to enable a toggle).
+        auto effect = new GameInteractionEffect::SetCVar();
+        effect->cvar = payload["parameters"][0].get<std::string>();
+        effect->value = payload["parameters"][1].get<int32_t>();
+        return effect;
     } else {
         SPDLOG_INFO("[Sail] Unknown effect name: {}", name);
         return nullptr;
